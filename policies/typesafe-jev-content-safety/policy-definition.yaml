@@ -1,5 +1,5 @@
 name: typesafe-jev-content-safety
-version: v0.9.0
+version: v0.10.0
 description: |
   Screens request and/or response content using TypeSafe AI's Jev "System One"
   model. Sends a configurable battery of typed questions (calibrated yes/no,
@@ -19,12 +19,15 @@ parameters:
           type: string
           x-wso2-policy-advanced-param: false
           description: |
-            Extract text with JSONPath for screening. When the value is an
-            array of multimodal content parts, only the text parts are
-            screened. The default screens the newest message only; use
-            "$.messages.*.content" (or "$.messages[*].content") to screen
-            every message, keeping the newest messages up to 48 KB. Clients
-            must then remove a blocked message from the history they send.
+            Extract text with JSONPath (RFC 9535) for screening. When the
+            value is an array of multimodal content parts, only the text
+            parts are screened. The default screens the newest message only;
+            use "$.messages.*.content" (or "$.messages[*].content") to screen
+            every message, or a filter such as
+            "$.messages[?@.role=='user' || @.role=='tool'].content" to screen
+            what users and tools sent, keeping the newest messages up to
+            48 KB. Clients must then remove a blocked message from the history
+            they send.
           default: "$.messages[-1].content"
         questions:
           type: array
@@ -151,7 +154,7 @@ parameters:
           type: string
           x-wso2-policy-advanced-param: false
           description: |
-            Extract text with JSONPath for screening.
+            Extract text with JSONPath (RFC 9535) for screening.
           default: "$.choices[0].message.content"
         streamingJsonPath:
           type: string

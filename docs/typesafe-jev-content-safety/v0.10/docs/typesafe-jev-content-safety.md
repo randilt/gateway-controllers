@@ -91,10 +91,13 @@ When `questions` is omitted, both phases default to:
 
 #### JSONPath Targeting
 
-The `jsonPath` parameter uses simple dot-separated traversal and supports array indexing, including negative indexes, and a `*` wildcard:
+The `jsonPath` parameter accepts [RFC 9535](https://www.rfc-editor.org/rfc/rfc9535) JSONPath, including filters and slices, as well as the dot-separated paths earlier versions accepted (array indexes, including negative ones, and a `.*` wildcard), which select the same values as before:
 
 - `$.messages[-1].content` — last message in a chat completions array (request default)
 - `$.messages.*.content` or `$.messages[*].content` — every message in the request
+- `$.messages[?@.role=='user'].content` — every user message
+- `$.messages[?@.role=='user' || @.role=='tool'].content` — every user message and tool result
+- `$.messages[-3:].content` — the last three messages
 - `$.choices[0].message.content` — first choice's message content (response default)
 - `$.input` — top-level string field
 
@@ -104,10 +107,12 @@ Only the configured path is screened. The request default screens the latest mes
 
 Clients send the whole conversation with every request, and the LLM reads all of it. With the default `$.messages[-1].content`, only the newest message is screened, so text placed in an earlier message, for example a jailbreak followed by the message `continue`, isn't screened on that request.
 
-To screen every message, set the request `jsonPath` to `$.messages.*.content`. The messages are joined in order: a `null` content (a tool-call-only reply) contributes nothing, and a content-part array contributes its text parts. A wildcard path that matches no value at all, for example because of a misspelled key, is an extraction error handled per `passthroughOnError`. This comes with trade-offs:
+To screen every message, set the request `jsonPath` to `$.messages.*.content`. To screen only what users and tools sent, use a filter: `$.messages[?@.role=='user' || @.role=='tool'].content` screens a jailbreak placed earlier in the history, and tool results that may carry injected instructions, without screening the system prompt or the assistant's replies.
+
+The selected messages are joined in order: a `null` content (a tool-call-only reply) contributes nothing, and a content-part array contributes its text parts. A wildcard or filter that matches no value at all, for example because of a misspelled key or a role no message has, is an extraction error handled per `passthroughOnError`. This comes with trade-offs:
 
 - **A blocked message keeps blocking.** If a client keeps a blocked message in the history it sends next, every later request is blocked too, because the LLM would still read it. Clients should remove a blocked message from the conversation before continuing.
-- **Every role is screened,** including the system prompt and assistant replies. Check that your system prompt doesn't trip your own questions.
+- **With a wildcard, every role is screened,** including the system prompt and assistant replies. Check that your system prompt doesn't trip your own questions, or select roles with a filter.
 - **Screening cost grows with the conversation,** since each request screens all of it again.
 - **The oldest messages are dropped past 48 KB.** To stay within Jev's input limit, the newest messages are kept whole and the oldest are dropped once the joined text passes 48 KB, so a message buried under that much later text isn't screened. The newest message is always kept, even when it alone passes the limit; Jev then rejects it, and `passthroughOnError` decides what happens.
 

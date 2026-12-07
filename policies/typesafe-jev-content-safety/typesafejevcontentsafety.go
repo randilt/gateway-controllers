@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 // Package typesafejevcontentsafety screens request and response content using TypeSafe
@@ -591,20 +592,32 @@ func extractText(payload []byte, params typesafeJevContentSafetyPhaseParams, isR
 	if err := json.Unmarshal(payload, &jsonData); err != nil {
 		return "", err
 	}
-	value, err := utils.ExtractValueFromJsonpath(jsonData, params.JSONPath)
+	value, err := utils.ExtractValueFromJsonpathRFC9535(jsonData, params.JSONPath)
 	if err != nil {
 		return "", err
 	}
-	if strings.Contains(params.JSONPath, "*") {
+	if selectsMany(params.JSONPath) {
 		return textFromMatches(value)
 	}
 	return textFromValue(value)
 }
 
-// normalizeWildcards rewrites "[*]" as ".*", the form the SDK's JSONPath
-// helper understands, so "$.messages[*].content" and "$.messages.*.content"
-// select the same messages.
+// selectsMany reports whether path can select several values, such as a
+// wildcard or a filter like $.messages[?@.role=='user'].content, whose texts
+// are then joined. Any path with a "*" counts, as before.
+func selectsMany(path string) bool {
+	multi, _ := utils.ValidateJSONPath(path)
+	return multi || strings.Contains(path, "*")
+}
+
+// normalizeWildcards rewrites "[*]" as ".*", so "$.messages[*].content" keeps
+// selecting exactly what "$.messages.*.content" does. A path with a quote is
+// left alone: "[*]" may sit inside a string literal of a filter, which RFC 9535
+// reads as written.
 func normalizeWildcards(path string) string {
+	if strings.ContainsAny(path, `'"`) {
+		return path
+	}
 	return strings.ReplaceAll(path, "[*]", ".*")
 }
 
@@ -730,7 +743,7 @@ func extractSSEText(payload []byte, streamingJSONPath string) (string, error) {
 			continue
 		}
 		parsed++
-		value, err := utils.ExtractValueFromJsonpath(event, streamingJSONPath)
+		value, err := utils.ExtractValueFromJsonpathRFC9535(event, streamingJSONPath)
 		if err != nil {
 			continue
 		}
