@@ -383,8 +383,9 @@ func (p *TypesafeJevModelRoutingPolicy) postSystemOne(ctx context.Context, paylo
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	// The engine's client when the operator applies it to every policy, else p.client as
-	// before. The timeout keeps the engine's limits from cutting this call short.
-	client, _ := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: p.timeout})
+	// before. The timeout keeps the engine's limits from cutting this call short, and
+	// redirects are refused there: a 307 or 308 would resend the request's content.
+	client, _ := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: p.timeout, NoRedirects: true})
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return 0, nil, fmt.Errorf("Jev HTTP request failed: %w", err)

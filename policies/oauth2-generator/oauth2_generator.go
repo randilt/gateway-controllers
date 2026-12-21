@@ -541,12 +541,14 @@ func buildTokenSource(p oauth2Params) (TokenSource, error) {
 	}
 	httpClient := &http.Client{Timeout: p.tokenRequestTimeout, Transport: transport}
 	// The engine's client when the operator applies it to every policy, else the client above
-	// as before, including its HTTP_PROXY default.
+	// as before, including its HTTP_PROXY default. Redirects are refused there: a 307 or 308
+	// would resend the client secret or password in the body to the redirect target.
 	httpClient, _ = utils.PolicyHTTPClient(httpClient, utils.HTTPClientOverrides{
 		CACertPEM:          []byte(p.tlsCaCert),
 		InsecureSkipVerify: p.tlsInsecureSkipVerify,
 		ProxyURL:           p.proxyURL,
 		Timeout:            p.tokenRequestTimeout,
+		NoRedirects:        true,
 	})
 
 	switch p.grantType {

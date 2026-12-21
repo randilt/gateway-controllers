@@ -92,3 +92,34 @@ func TestEngineClient_TokenRequest(t *testing.T) {
 		t.Errorf("overrides = %+v, want %+v", *overrides, want)
 	}
 }
+
+// With the engine's client, a redirect from the token endpoint is not followed: a 307 or 308
+// would resend the client secret or password in the body to the redirect target.
+func TestEngineClient_TokenRequestRefusesRedirects(t *testing.T) {
+	calls := 0
+	shared := utils.SharedHTTPClient()
+	utils.SetSharedHTTPClient(nil)
+	utils.SetHTTPClientFactory(func(utils.HTTPClientOverrides) (*http.Client, error) {
+		return &http.Client{Transport: engineRoundTripper(func(r *http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": {"https://elsewhere.invalid/token"}}, Body: http.NoBody, Request: r}, nil
+		})}, nil
+	})
+	t.Cleanup(func() {
+		utils.SetHTTPClientFactory(nil)
+		utils.SetSharedHTTPClient(shared)
+	})
+	source, err := buildTokenSource(oauth2Params{
+		grantType: GrantTypeClientCredentials, tokenEndpoint: "https://idp.invalid/token", clientID: "c", clientSecret: "s",
+		clientAuthMethod: ClientAuthMethodPost, tokenRequestTimeout: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Token(context.Background()); err == nil {
+		t.Error("a redirect was accepted as a token response")
+	}
+	if calls != 1 {
+		t.Errorf("requests sent = %d, want 1", calls)
+	}
+}

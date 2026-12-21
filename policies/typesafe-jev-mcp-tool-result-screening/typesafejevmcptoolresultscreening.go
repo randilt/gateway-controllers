@@ -1023,8 +1023,9 @@ func (p *TypesafeJevMcpToolResultScreeningPolicy) postSystemOne(ctx context.Cont
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	// The engine's client when the operator applies it to every policy, else p.client as
-	// before. The timeout keeps the engine's limits from cutting this call short.
-	client, _ := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: timeout})
+	// before. The timeout keeps the engine's limits from cutting this call short, and
+	// redirects are refused there: a 307 or 308 would resend the request's content.
+	client, _ := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: timeout, NoRedirects: true})
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return 0, nil, fmt.Errorf("Jev HTTP request failed: %w", err)
