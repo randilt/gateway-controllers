@@ -425,7 +425,7 @@ func (p *AzureContentSafetyContentModerationPolicy) validatePayload(ctx context.
 		credentialHeader, credential = "Authorization", "Bearer "+token
 	}
 
-	categoriesAnalysis, err := p.callAzureContentSafetyAPI(p.endpoint, credentialHeader, credential, extractedValue, categories)
+	categoriesAnalysis, err := p.callAzureContentSafetyAPI(ctx, p.endpoint, credentialHeader, credential, extractedValue, categories)
 	if err != nil {
 		if params.PassthroughOnError {
 			slog.Debug("AzureContentSafety: API call error, passthrough enabled", "error", err, "isResponse", isResponse)
@@ -530,7 +530,7 @@ func (p *AzureContentSafetyContentModerationPolicy) getValidCategories(categoryM
 
 // callAzureContentSafetyAPI calls Azure Content Safety API, sending credential in credentialHeader:
 // the subscription key in Ocp-Apim-Subscription-Key, or a bearer token in Authorization.
-func (p *AzureContentSafetyContentModerationPolicy) callAzureContentSafetyAPI(endpoint, credentialHeader, credential, text string, categories []string) ([]map[string]interface{}, error) {
+func (p *AzureContentSafetyContentModerationPolicy) callAzureContentSafetyAPI(ctx context.Context, endpoint, credentialHeader, credential, text string, categories []string) ([]map[string]interface{}, error) {
 	// Every trailing slash goes, as the endpoint allowlist ignores them all.
 	serviceURL := strings.TrimRight(endpoint, "/") + endpointSuffix
 
@@ -559,7 +559,7 @@ func (p *AzureContentSafetyContentModerationPolicy) callAzureContentSafetyAPI(en
 			time.Sleep(retryDelay)
 		}
 
-		resp, lastErr = p.makeHTTPRequest("POST", serviceURL, headers, bodyBytes)
+		resp, lastErr = p.makeHTTPRequest(ctx, "POST", serviceURL, headers, bodyBytes)
 		if lastErr != nil {
 			// Network error, retry
 			if resp != nil {
@@ -618,8 +618,16 @@ func (p *AzureContentSafetyContentModerationPolicy) callAzureContentSafetyAPI(en
 }
 
 // makeHTTPRequest makes an HTTP request
-func (p *AzureContentSafetyContentModerationPolicy) makeHTTPRequest(method, url string, headers map[string]string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequest(method, url, bytes.NewReader(body))
+func (p *AzureContentSafetyContentModerationPolicy) makeHTTPRequest(ctx context.Context, method, url string, headers map[string]string, body []byte) (*http.Response, error) {
+	// The engine's client when the operator applies it to every policy, else p.client as
+	// before. Redirects stay refused, and the request context is attached only to the
+	// engine's client, so p.client's calls are unchanged.
+	client, engine := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: requestTimeout, NoRedirects: true})
+	reqCtx := context.Background()
+	if engine {
+		reqCtx = ctx
+	}
+	req, err := http.NewRequestWithContext(reqCtx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -628,7 +636,7 @@ func (p *AzureContentSafetyContentModerationPolicy) makeHTTPRequest(method, url 
 		req.Header.Set(key, value)
 	}
 
-	resp, err := p.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

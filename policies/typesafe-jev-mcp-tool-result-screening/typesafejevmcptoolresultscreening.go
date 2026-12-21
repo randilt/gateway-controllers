@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 // Package typesafejevmcptoolresultscreening screens the results of MCP tools/call
@@ -45,6 +46,7 @@ import (
 	"time"
 
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
+	"github.com/wso2/api-platform/sdk/core/utils"
 )
 
 const (
@@ -987,7 +989,7 @@ func (p *TypesafeJevMcpToolResultScreeningPolicy) callJev(ctx context.Context, s
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	status, body, err := p.postSystemOne(ctx, payload)
+	status, body, err := p.postSystemOne(ctx, timeout, payload)
 	if err == nil && (status == http.StatusTooManyRequests || status == statusJevOverloaded) {
 		slog.Debug("TypesafeJevMcpToolResultScreening: Jev rate limited or overloaded, retrying once", "status", status)
 		select {
@@ -995,7 +997,7 @@ func (p *TypesafeJevMcpToolResultScreeningPolicy) callJev(ctx context.Context, s
 			return nil, nil, fmt.Errorf("Jev API returned status %d and timed out before retry: %w", status, ctx.Err())
 		case <-time.After(retryBackoff):
 		}
-		status, body, err = p.postSystemOne(ctx, payload)
+		status, body, err = p.postSystemOne(ctx, timeout, payload)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -1011,7 +1013,7 @@ func (p *TypesafeJevMcpToolResultScreeningPolicy) callJev(ctx context.Context, s
 	return parsed.Answers, parsed.Usage, nil
 }
 
-func (p *TypesafeJevMcpToolResultScreeningPolicy) postSystemOne(ctx context.Context, payload []byte) (int, []byte, error) {
+func (p *TypesafeJevMcpToolResultScreeningPolicy) postSystemOne(ctx context.Context, timeout time.Duration, payload []byte) (int, []byte, error) {
 	url := strings.TrimSuffix(p.baseURL, "/") + "/v1/systemone"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
@@ -1020,7 +1022,10 @@ func (p *TypesafeJevMcpToolResultScreeningPolicy) postSystemOne(ctx context.Cont
 	httpReq.Header.Set("Authorization", "Bearer "+p.apiKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := p.client.Do(httpReq)
+	// The engine's client when the operator applies it to every policy, else p.client as
+	// before. The timeout keeps the engine's limits from cutting this call short.
+	client, _ := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: timeout})
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return 0, nil, fmt.Errorf("Jev HTTP request failed: %w", err)
 	}

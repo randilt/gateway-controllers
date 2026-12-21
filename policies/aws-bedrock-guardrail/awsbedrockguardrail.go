@@ -550,7 +550,7 @@ func GetPolicy(
 	}
 	p.loadAWSConfigFunc = p.loadAWSConfig
 	p.newBedrockClientFunc = func(cfg aws.Config) bedrockGuardrailClient {
-		return bedrockruntime.NewFromConfig(cfg)
+		return bedrockruntime.NewFromConfig(cfg, withEngineBedrockClient)
 	}
 
 	// Build the credentials provider once, so that role assumption does not
@@ -1342,7 +1342,7 @@ func buildAssumeRoleCredentialsProvider(ctx context.Context, creds credentialFie
 		return nil, fmt.Errorf("failed to load base AWS config for role assumption: %w", err)
 	}
 
-	stsClient := sts.NewFromConfig(baseCfg)
+	stsClient := sts.NewFromConfig(baseCfg, withEngineSTSClient)
 	assumeRoleProvider := stscreds.NewAssumeRoleProvider(stsClient, creds.roleARN, func(o *stscreds.AssumeRoleOptions) {
 		if creds.roleExternalID != "" {
 			o.ExternalID = aws.String(creds.roleExternalID)
@@ -1374,7 +1374,7 @@ func buildWebIdentityCredentialsProvider(creds credentialFields) (aws.Credential
 	slog.Debug("AWSBedrockGuardrail: building STS AssumeRoleWithWebIdentity (IRSA) credentials provider",
 		"roleARN", roleARN, "roleSessionName", creds.roleSessionName, "webIdentityTokenFile", tokenFile)
 
-	stsClient := sts.NewFromConfig(aws.Config{Region: creds.roleRegion})
+	stsClient := sts.NewFromConfig(aws.Config{Region: creds.roleRegion}, withEngineSTSClient)
 	webIdentityProvider := stscreds.NewWebIdentityRoleProvider(stsClient, roleARN, stscreds.IdentityTokenFile(tokenFile), func(o *stscreds.WebIdentityRoleOptions) {
 		o.RoleSessionName = creds.roleSessionName
 	})
@@ -1417,7 +1417,7 @@ func (p *AWSBedrockGuardrailPolicy) applyBedrockGuardrail(ctx context.Context, a
 	newClient := p.newBedrockClientFunc
 	if newClient == nil {
 		newClient = func(cfg aws.Config) bedrockGuardrailClient {
-			return bedrockruntime.NewFromConfig(cfg)
+			return bedrockruntime.NewFromConfig(cfg, withEngineBedrockClient)
 		}
 	}
 	client := newClient(awsCfg)
@@ -5045,5 +5045,22 @@ func (p *AWSBedrockGuardrailPolicy) buildErrorResponse(reason string, validation
 		Body:              bodyBytes,
 		IsFault:           true,
 		Fault:             errorResponse,
+	}
+}
+
+// withEngineSTSClient sends STS calls through the engine's client when the operator applies it
+// to every policy; otherwise the AWS SDK's own client stays, as before. It is set on the service
+// client, not the AWS config, because the config's client also serves the instance metadata
+// endpoint, which the engine's destination guard blocks.
+func withEngineSTSClient(o *sts.Options) {
+	if client, engine := utils.PolicyHTTPClient(nil, utils.HTTPClientOverrides{}); engine {
+		o.HTTPClient = client
+	}
+}
+
+// withEngineBedrockClient is withEngineSTSClient for the Bedrock Runtime client.
+func withEngineBedrockClient(o *bedrockruntime.Options) {
+	if client, engine := utils.PolicyHTTPClient(nil, utils.HTTPClientOverrides{}); engine {
+		o.HTTPClient = client
 	}
 }

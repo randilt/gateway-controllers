@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package awsauthentication
@@ -38,6 +39,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
+	"github.com/wso2/api-platform/sdk/core/utils"
 )
 
 const (
@@ -313,7 +315,7 @@ func buildAssumeRoleCredentialsProvider(ctx context.Context, creds credentialFie
 		return nil, fmt.Errorf("failed to load base AWS config for role assumption: %w", err)
 	}
 
-	stsClient := sts.NewFromConfig(baseCfg)
+	stsClient := sts.NewFromConfig(baseCfg, withEngineSTSClient)
 	assumeRoleProvider := stscreds.NewAssumeRoleProvider(stsClient, creds.roleARN, func(o *stscreds.AssumeRoleOptions) {
 		if creds.roleExternalID != "" {
 			o.ExternalID = aws.String(creds.roleExternalID)
@@ -364,7 +366,7 @@ func buildWebIdentityCredentialsProvider(creds credentialFields, region string) 
 	slog.Debug("AWSAuthentication: building STS AssumeRoleWithWebIdentity (IRSA) credentials provider",
 		"roleARN", roleARN, "roleSessionName", creds.roleSessionName, "webIdentityTokenFile", tokenFile, "region", region)
 
-	stsClient := sts.NewFromConfig(aws.Config{Region: region})
+	stsClient := sts.NewFromConfig(aws.Config{Region: region}, withEngineSTSClient)
 	webIdentityProvider := stscreds.NewWebIdentityRoleProvider(stsClient, roleARN, stscreds.IdentityTokenFile(tokenFile), func(o *stscreds.WebIdentityRoleOptions) {
 		o.RoleSessionName = creds.roleSessionName
 	})
@@ -623,5 +625,15 @@ func (p *AWSAuthenticationPolicy) authSuccess(shared *policy.SharedContext) {
 			"authenticationType": p.authenticationType,
 		},
 		Previous: shared.AuthContext,
+	}
+}
+
+// withEngineSTSClient sends STS calls through the engine's client when the operator applies it
+// to every policy; otherwise the AWS SDK's own client stays, as before. It is set on the service
+// client, not the AWS config, because the config's client also serves the instance metadata
+// endpoint, which the engine's destination guard blocks.
+func withEngineSTSClient(o *sts.Options) {
+	if client, engine := utils.PolicyHTTPClient(nil, utils.HTTPClientOverrides{}); engine {
+		o.HTTPClient = client
 	}
 }

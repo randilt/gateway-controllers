@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package jwtauth
@@ -47,6 +48,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
+	"github.com/wso2/api-platform/sdk/core/utils"
 	"github.com/wso2/api-platform/sdk/core/utils/cache"
 )
 
@@ -254,6 +256,9 @@ type RemoteJWKS struct {
 	CertificatePath string      // Optional CA certificate path for self-signed endpoints
 	SkipTlsVerify   bool        // Skip TLS certificate verification (use with caution)
 	tlsConfig       *tls.Config // Cached TLS config for this endpoint
+	// clientOverrides carry the same CA or skip-verify to the engine's client, used when the
+	// operator applies it to every policy (utils.PolicyHTTPClient).
+	clientOverrides utils.HTTPClientOverrides
 }
 
 // LocalCert holds local certificate configuration
@@ -1137,6 +1142,12 @@ func (p *JwtAuthPolicy) fetchJWKS(remote *RemoteJWKS, fetchTimeout time.Duration
 			"uri", remote.URI,
 		)
 	}
+	// The engine's client when the operator applies it to every policy, else the client above
+	// as before. The fetch keeps no request context in either case: it fills a cache shared by
+	// every request, so one client going away must not abort it.
+	overrides := remote.clientOverrides
+	overrides.Timeout = fetchTimeout
+	client, _ = utils.PolicyHTTPClient(client, overrides)
 	resp, err := client.Get(remote.URI)
 	if err != nil {
 		if debugEnabled() {
@@ -2525,6 +2536,7 @@ func (p *JwtAuthPolicy) OnRequestHeaders(ctx context.Context, reqCtx *policy.Req
 									)
 								}
 								remoteJWKS.tlsConfig = tlsConfig
+								remoteJWKS.clientOverrides.CACertPEM, _ = os.ReadFile(certPath) // read and validated just above
 							} else if skipTlsVerify {
 								if debugEnabled() {
 									slog.Debug("JWT Auth Policy: Configuring TLS to skip verification",
@@ -2532,6 +2544,7 @@ func (p *JwtAuthPolicy) OnRequestHeaders(ctx context.Context, reqCtx *policy.Req
 									)
 								}
 								remoteJWKS.tlsConfig = &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
+								remoteJWKS.clientOverrides.InsecureSkipVerify = true
 							}
 							jwksConfig.Remote = remoteJWKS
 						}

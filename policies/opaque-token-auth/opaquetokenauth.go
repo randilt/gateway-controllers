@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package opaquetokenauth
@@ -37,6 +38,7 @@ import (
 	"time"
 
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
+	"github.com/wso2/api-platform/sdk/core/utils"
 	"github.com/wso2/api-platform/sdk/core/utils/cache"
 )
 
@@ -98,6 +100,10 @@ type IntrospectionProvider struct {
 	TokenTypeHint string           // RFC 7662 token_type_hint (default "access_token")
 	tokenRegexp   *regexp.Regexp   // Compiled TokenPattern; nil when TokenPattern is ""
 	httpTransport *http.Transport  // Reused across requests for TCP connection pooling; nil = DefaultTransport
+
+	// clientOverrides carry the same CA or skip-verify to the engine's client, used when the
+	// operator applies it to every policy (utils.PolicyHTTPClient).
+	clientOverrides utils.HTTPClientOverrides
 }
 
 // IntrospectionResult is the RFC 7662 introspection response. Typed fields cover
@@ -377,6 +383,11 @@ func (p *OpaqueTokenAuthPolicy) doIntrospect(ctx context.Context, token string, 
 	if provider.httpTransport != nil {
 		client.Transport = provider.httpTransport
 	}
+	// The engine's client when the operator applies it to every policy, else the client above
+	// as before.
+	overrides := provider.clientOverrides
+	overrides.Timeout = timeout
+	client, _ = utils.PolicyHTTPClient(client, overrides)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -581,6 +592,12 @@ func parseIntrospectionProviders(params map[string]interface{}) ([]*Introspectio
 				return nil, fmt.Errorf("provider %q: %w", name, err)
 			}
 			provider.httpTransport = &http.Transport{TLSClientConfig: tlsConfig}
+			provider.clientOverrides.InsecureSkipVerify = skipTlsVerify
+			if certPath != "" {
+				if provider.clientOverrides.CACertPEM, err = os.ReadFile(certPath); err != nil {
+					return nil, fmt.Errorf("provider %q: failed to read certificate file: %w", name, err)
+				}
+			}
 		}
 
 		providers = append(providers, provider)

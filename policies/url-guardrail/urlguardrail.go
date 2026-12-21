@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package urlguardrail
@@ -354,12 +355,20 @@ func (p *URLGuardrailPolicy) checkDNS(target string, timeout int) bool {
 }
 
 // checkURL checks if the URL is reachable via HTTP HEAD request
-func (p *URLGuardrailPolicy) checkURL(target string, timeout int) bool {
+func (p *URLGuardrailPolicy) checkURL(ctx context.Context, target string, timeout int) bool {
 	client := &http.Client{
 		Timeout: time.Duration(timeout) * time.Millisecond,
 	}
+	// The engine's client when the operator applies it to every policy, else the client
+	// above as before. The request context is attached only to the engine's client, so the
+	// policy's own calls are unchanged.
+	client, engine := utils.PolicyHTTPClient(client, utils.HTTPClientOverrides{Timeout: client.Timeout})
+	reqCtx := context.Background()
+	if engine {
+		reqCtx = ctx
+	}
 
-	req, err := http.NewRequest("HEAD", target, nil)
+	req, err := http.NewRequestWithContext(reqCtx, "HEAD", target, nil)
 	if err != nil {
 		return false
 	}
@@ -498,7 +507,7 @@ func (p *URLGuardrailPolicy) OnRequestBody(ctx context.Context, reqCtx *policy.R
 	if reqCtx.Body != nil {
 		content = reqCtx.Body.Content
 	}
-	return p.validatePayload(content, p.requestParams, false).(policy.RequestAction)
+	return p.validatePayload(ctx, content, p.requestParams, false).(policy.RequestAction)
 }
 
 // OnResponseBody validates URLs found in the response body.
@@ -516,10 +525,10 @@ func (p *URLGuardrailPolicy) OnResponseBody(ctx context.Context, respCtx *policy
 	}
 
 	if text := extractSSEDeltaContent(string(content), p.responseParams.StreamingJsonPath); text != "" {
-		return p.validateURLsInText(text, p.responseParams, true).(policy.ResponseAction)
+		return p.validateURLsInText(ctx, text, p.responseParams, true).(policy.ResponseAction)
 	}
 
-	return p.validatePayload(content, p.responseParams, true).(policy.ResponseAction)
+	return p.validatePayload(ctx, content, p.responseParams, true).(policy.ResponseAction)
 }
 
 // ─── Streaming (SSE) support ──────────────────────────────────────────────────
@@ -604,7 +613,7 @@ func (p *URLGuardrailPolicy) OnResponseBodyChunk(ctx context.Context, respCtx *p
 		if !chunk.EndOfStream {
 			return policy.ForwardResponseChunk{}
 		}
-		result := p.validatePayload([]byte(full), p.responseParams, true)
+		result := p.validatePayload(ctx, []byte(full), p.responseParams, true)
 		// Test the modification's own account of itself rather than inferring a rejection
 		// from a changed status; the status is not what says "this failed".
 		if mod, ok := result.(policy.DownstreamResponseModifications); ok && mod.IsFault {
@@ -632,7 +641,7 @@ func (p *URLGuardrailPolicy) OnResponseBodyChunk(ctx context.Context, respCtx *p
 		if p.responseParams.OnlyDNS {
 			isValid = p.checkDNS(urlStr, p.responseParams.Timeout)
 		} else {
-			isValid = p.checkURL(urlStr, p.responseParams.Timeout)
+			isValid = p.checkURL(ctx, urlStr, p.responseParams.Timeout)
 		}
 		if !isValid {
 			invalidURLs = append(invalidURLs, urlStr)
@@ -740,7 +749,7 @@ func (p *URLGuardrailPolicy) buildSSEErrorEvent(invalidURLs []string, showAssess
 	return []byte(sseDataPrefix + string(bodyBytes) + "\n\n")
 }
 
-func (p *URLGuardrailPolicy) validatePayload(payload []byte, params URLGuardrailPolicyParams, isResponse bool) interface{} {
+func (p *URLGuardrailPolicy) validatePayload(ctx context.Context, payload []byte, params URLGuardrailPolicyParams, isResponse bool) interface{} {
 	// Extract value using JSONPath
 	extractedValue, err := extractStringFromJSONPath(payload, params.JsonPath)
 	if err != nil {
@@ -748,10 +757,10 @@ func (p *URLGuardrailPolicy) validatePayload(payload []byte, params URLGuardrail
 		return withFault(p.buildErrorResponse("Error extracting value from JSONPath", err, isResponse, params.ShowAssessment, []string{}), extractionFault("Error extracting value from JSONPath", err, isResponse))
 	}
 
-	return p.validateURLsInText(extractedValue, params, isResponse)
+	return p.validateURLsInText(ctx, extractedValue, params, isResponse)
 }
 
-func (p *URLGuardrailPolicy) validateURLsInText(text string, params URLGuardrailPolicyParams, isResponse bool) interface{} {
+func (p *URLGuardrailPolicy) validateURLsInText(ctx context.Context, text string, params URLGuardrailPolicyParams, isResponse bool) interface{} {
 	text = textCleanRegexCompiled.ReplaceAllString(text, "")
 	text = strings.TrimSpace(text)
 
@@ -767,7 +776,7 @@ func (p *URLGuardrailPolicy) validateURLsInText(text string, params URLGuardrail
 		if params.OnlyDNS {
 			isValid = p.checkDNS(urlStr, params.Timeout)
 		} else {
-			isValid = p.checkURL(urlStr, params.Timeout)
+			isValid = p.checkURL(ctx, urlStr, params.Timeout)
 		}
 
 		if !isValid {

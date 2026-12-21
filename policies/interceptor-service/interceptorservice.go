@@ -1,3 +1,21 @@
+/*
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
 // Package interceptorservice implements the interceptor-service policy.
 //
 // The policy posts request- and response-phase data to a user-defined HTTP
@@ -21,6 +39,7 @@ import (
 	"time"
 
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
+	"github.com/wso2/api-platform/sdk/core/utils"
 )
 
 const (
@@ -40,6 +59,7 @@ const (
 type InterceptorServicePolicy struct {
 	endpoint        string
 	timeout         time.Duration
+	skipVerify      bool
 	maxResponseSize int64
 	client          *http.Client
 
@@ -159,6 +179,7 @@ func GetPolicy(_ policy.PolicyMetadata, params map[string]interface{}) (policy.P
 		p.responseCfg = cfg
 	}
 
+	p.skipVerify = skipVerify
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if skipVerify {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // user-opt-in for dev
@@ -389,7 +410,10 @@ func (p *InterceptorServicePolicy) callInterceptor(ctx context.Context, target s
 	req.Header.Set("Content-Type", contentTypeJSON)
 	req.Header.Set("Accept", contentTypeJSON)
 
-	resp, err := p.client.Do(req)
+	// The engine's client when the operator applies it to every policy, else p.client as
+	// before, with the same timeout and tlsSkipVerify.
+	client, _ := utils.PolicyHTTPClient(p.client, utils.HTTPClientOverrides{Timeout: p.timeout, InsecureSkipVerify: p.skipVerify})
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("call interceptor: %w", err)
 	}

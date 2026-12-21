@@ -1,3 +1,21 @@
+/*
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
 package urlguardrail
 
 import (
@@ -309,13 +327,13 @@ func TestCheckURL(t *testing.T) {
 	defer badServer.Close()
 
 	p := &URLGuardrailPolicy{}
-	if !p.checkURL(okServer.URL, 1000) {
+	if !p.checkURL(context.Background(), okServer.URL, 1000) {
 		t.Fatalf("expected checkURL to pass for healthy server")
 	}
-	if p.checkURL(badServer.URL, 1000) {
+	if p.checkURL(context.Background(), badServer.URL, 1000) {
 		t.Fatalf("expected checkURL to fail for 500 response")
 	}
-	if p.checkURL("http://127.0.0.1:1", 200) {
+	if p.checkURL(context.Background(), "http://127.0.0.1:1", 200) {
 		t.Fatalf("expected checkURL to fail for unreachable endpoint")
 	}
 }
@@ -328,12 +346,12 @@ func TestValidatePayload_RequestPaths(t *testing.T) {
 
 	p := &URLGuardrailPolicy{}
 
-	pass := p.validatePayload([]byte(`{"text":"`+server.URL+`"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 1000}, false)
+	pass := p.validatePayload(context.Background(), []byte(`{"text":"`+server.URL+`"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 1000}, false)
 	if _, ok := pass.(policy.UpstreamRequestModifications); !ok {
 		t.Fatalf("expected UpstreamRequestModifications on valid URL payload, got %T", pass)
 	}
 
-	fail := p.validatePayload([]byte(`{"text":"http://127.0.0.1:1"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 200, ShowAssessment: true}, false)
+	fail := p.validatePayload(context.Background(), []byte(`{"text":"http://127.0.0.1:1"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 200, ShowAssessment: true}, false)
 	imm, ok := fail.(policy.ImmediateResponse)
 	if !ok {
 		t.Fatalf("expected ImmediateResponse on invalid URL payload, got %T", fail)
@@ -361,12 +379,12 @@ func TestValidatePayload_RequestPaths(t *testing.T) {
 func TestValidatePayload_ResponsePaths(t *testing.T) {
 	p := &URLGuardrailPolicy{}
 
-	pass := p.validatePayload([]byte(`{"text":"no urls here"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 100}, true)
+	pass := p.validatePayload(context.Background(), []byte(`{"text":"no urls here"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 100}, true)
 	if _, ok := pass.(policy.DownstreamResponseModifications); !ok {
 		t.Fatalf("expected UpstreamResponseModifications on no-url payload, got %T", pass)
 	}
 
-	fail := p.validatePayload([]byte(`{"text":"http://127.0.0.1:1"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 200, ShowAssessment: false}, true)
+	fail := p.validatePayload(context.Background(), []byte(`{"text":"http://127.0.0.1:1"}`), URLGuardrailPolicyParams{JsonPath: "$.text", Timeout: 200, ShowAssessment: false}, true)
 	resp, ok := fail.(policy.DownstreamResponseModifications)
 	if !ok {
 		t.Fatalf("expected UpstreamResponseModifications on invalid response URL payload, got %T", fail)
@@ -389,7 +407,7 @@ func TestValidatePayload_ResponsePaths(t *testing.T) {
 func TestValidatePayload_OnlyDNSMode(t *testing.T) {
 	p := &URLGuardrailPolicy{}
 
-	pass := p.validatePayload([]byte(`{"text":"http://127.0.0.1"}`), URLGuardrailPolicyParams{JsonPath: "$.text", OnlyDNS: true, Timeout: 200}, false)
+	pass := p.validatePayload(context.Background(), []byte(`{"text":"http://127.0.0.1"}`), URLGuardrailPolicyParams{JsonPath: "$.text", OnlyDNS: true, Timeout: 200}, false)
 	if _, ok := pass.(policy.UpstreamRequestModifications); !ok {
 		t.Fatalf("expected UpstreamRequestModifications for valid DNS-only check, got %T", pass)
 	}
@@ -397,7 +415,7 @@ func TestValidatePayload_OnlyDNSMode(t *testing.T) {
 
 func TestValidatePayload_JSONPathExtractionFailure(t *testing.T) {
 	p := &URLGuardrailPolicy{}
-	fail := p.validatePayload([]byte(`{"text":"hello"}`), URLGuardrailPolicyParams{JsonPath: "$.missing", Timeout: 100, ShowAssessment: true}, false)
+	fail := p.validatePayload(context.Background(), []byte(`{"text":"hello"}`), URLGuardrailPolicyParams{JsonPath: "$.missing", Timeout: 100, ShowAssessment: true}, false)
 	imm, ok := fail.(policy.ImmediateResponse)
 	if !ok {
 		t.Fatalf("expected ImmediateResponse on jsonPath extraction failure, got %T", fail)
@@ -673,7 +691,7 @@ func TestURLGuardrail_ExtractionFailureDeclaresFault(t *testing.T) {
 	p := &URLGuardrailPolicy{}
 	params := URLGuardrailPolicyParams{JsonPath: "$.text"}
 	for _, isResponse := range []bool{false, true} {
-		got := p.validatePayload([]byte(`not-json`), params, isResponse)
+		got := p.validatePayload(context.Background(), []byte(`not-json`), params, isResponse)
 		if isResponse {
 			assertNoVerdictFault(t, got, `{"message":{"action":"GUARDRAIL_INTERVENED","actionReason":"Error extracting value from JSONPath","direction":"RESPONSE","interveningGuardrail":"url-guardrail"},"type":"URL_GUARDRAIL"}`, policy.FaultCodeMediationFailed, policy.FaultTypeMediation, policy.DirectionResponse)
 		} else {

@@ -474,7 +474,7 @@ func (p *SemanticCachePolicy) OnRequestBody(ctx context.Context, reqCtx *policy.
 	}
 
 	// Generate embedding
-	embedding, err := p.embeddingProvider.GetEmbedding(textToEmbed)
+	embedding, err := embeddingproviders.GetEmbedding(ctx, p.embeddingProvider, textToEmbed)
 	if err != nil {
 		if !logTokenFailure(ctx, err, p.auth) {
 			logRefusedToken(ctx, err, p.auth)

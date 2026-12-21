@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"sort"
 
+	embeddingproviders "github.com/wso2/api-platform/sdk/ai/embeddings"
 	policy "github.com/wso2/api-platform/sdk/core/policy/v1alpha2"
 	utils "github.com/wso2/api-platform/sdk/core/utils"
 )
@@ -166,7 +167,7 @@ func (p *SemanticToolFilteringPolicy) handleJSONRequest(ctx context.Context, req
 	}
 
 	// Generate embedding for user query
-	queryEmbedding, err := p.embeddingProvider.GetEmbedding(userQuery)
+	queryEmbedding, err := embeddingproviders.GetEmbedding(ctx, p.embeddingProvider, userQuery)
 	if err != nil {
 		if logIdentityFailure(ctx, err, p.auth, "Error generating query embedding") {
 			return policy.UpstreamRequestModifications{}
@@ -284,7 +285,7 @@ func (p *SemanticToolFilteringPolicy) handleTextRequest(ctx context.Context, req
 	}
 
 	// Generate embedding for user query
-	queryEmbedding, err := p.embeddingProvider.GetEmbedding(userQuery)
+	queryEmbedding, err := embeddingproviders.GetEmbedding(ctx, p.embeddingProvider, userQuery)
 
 	if err != nil {
 		if logIdentityFailure(ctx, err, p.auth, "Error generating query embedding") {
@@ -419,7 +420,7 @@ func (p *SemanticToolFilteringPolicy) handleMixedRequest(ctx context.Context, re
 	}
 
 	// Generate embedding for user query
-	queryEmbedding, err := p.embeddingProvider.GetEmbedding(userQuery)
+	queryEmbedding, err := embeddingproviders.GetEmbedding(ctx, p.embeddingProvider, userQuery)
 	if err != nil {
 		if logIdentityFailure(ctx, err, p.auth, "Error generating query embedding") {
 			return policy.UpstreamRequestModifications{}

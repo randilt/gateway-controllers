@@ -426,7 +426,10 @@ func (p *IntelligentModelRoutingPolicy) callLLM(ctx context.Context, systemPromp
 		httpReq.Header.Set("Authorization", "Bearer "+p.llmConfig.APIKey)
 	}
 
-	resp, err := p.httpClient.Do(httpReq)
+	// The engine's client when the operator applies it to every policy, else p.httpClient as
+	// before, with the same timeout and redirects still refused.
+	client, _ := utils.PolicyHTTPClient(p.httpClient, utils.HTTPClientOverrides{Timeout: llmHTTPTimeout, NoRedirects: true})
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return "", fmt.Errorf("LLM HTTP request failed: %w", err)
 	}

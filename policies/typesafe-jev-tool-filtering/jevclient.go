@@ -1,18 +1,19 @@
 /*
- *  Copyright (c) 2026, WSO2 LLC. (http://www.wso2.org) All Rights Reserved.
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- *  Licensed under the Apache License, Version 2.0 (the "License");
- *  you may not use this file except in compliance with the License.
- *  You may obtain a copy of the License at
+ * Choreo Labs licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *  http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
- *  Unless required by applicable law or agreed to in writing, software
- *  distributed under the License is distributed on an "AS IS" BASIS,
- *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- *  See the License for the specific language governing permissions and
- *  limitations under the License.
- *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 
 package typesafejevtoolfiltering
@@ -27,6 +28,8 @@ import (
 	"math"
 	"net/http"
 	"time"
+
+	"github.com/wso2/api-platform/sdk/core/utils"
 )
 
 const (
@@ -186,7 +189,10 @@ func (c *jevClient) postSystemOne(parentCtx, callCtx context.Context, payload []
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 
-	response, err := c.httpClient.Do(request)
+	// The engine's client when the operator applies it to every policy, else c.httpClient as
+	// before. Redirects stay refused: the request carries the API key.
+	httpClient, _ := utils.PolicyHTTPClient(c.httpClient, utils.HTTPClientOverrides{Timeout: c.timeout, NoRedirects: true})
+	response, err := httpClient.Do(request)
 	if err != nil {
 		return 0, nil, transportError(parentCtx, callCtx, err)
 	}

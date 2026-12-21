@@ -175,7 +175,7 @@ func (p *SemanticModelRoutingPolicy) OnRequestBody(
 	}
 
 	// Generate embedding for the user request
-	requestEmbedding, err := p.embeddingProvider.GetEmbedding(userText)
+	requestEmbedding, err := embeddingproviders.GetEmbedding(ctx, p.embeddingProvider, userText)
 	if err != nil {
 		if !logIdentityFailure(ctx, err, p.auth, "Failed to compute request embedding, using default model") {
 			slog.Debug("SemanticModelRouting: Failed to compute request embedding, using default model",
